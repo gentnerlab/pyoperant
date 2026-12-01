@@ -1,8 +1,8 @@
 {
     "comments": "Minimal smoke-test config for Lights -- only needs BaseExp-level params, no stims/classes. free_food_schedule is independent of light_schedule -- it doesn't have to match; omit it entirely to disable free feeding.",
     "experimenter": {
-        "name": "smoke test",
-        "email": "tgentner@ucsd.edu"
+        "name": "Your Name",
+        "email": "yourname@ucsd.edu"
     },
     "panel_hw_id": "1",
     "debug": true,
