@@ -4,8 +4,10 @@
 test_panel.py -- Run the full panel component test for a Magpi panel.
 
 Detects the board revision from /etc/magpi_revision and loads the correct
-panel configuration. Runs an autonomous pass followed by interactive user
-confirmation for each component.
+panel configuration, with this box's own settings from panel_config.json
+(hopper angles, hopper_release), the same way scripts/behave does, so the
+hopper is tested at the angles the box really uses. Runs an autonomous pass
+followed by interactive user confirmation for each component.
 
 Usage:
     python test_panel.py [panel_id]
@@ -13,11 +15,12 @@ Usage:
     panel_id defaults to 1 if not specified.
 
 Requirements:
-    - pigpiod must be running (sudo pigpiod)
+    - pigpiod must be running (it is a service: sudo systemctl start pigpiod)
     - /etc/magpi_revision must contain 'revc' or 'revd'
     - Run from the pyoperant repo root, or ensure pyoperant is on PYTHONPATH
 """
 
+import os
 import sys
 
 REVISION_FILE = '/etc/magpi_revision'
@@ -42,6 +45,20 @@ def load_panels():
     print("Board revision: %s" % revision)
     return PANELS
 
+def load_panel_kwargs():
+    """This box's panel_config.json settings, as PiPanel keyword arguments
+    (the same keys scripts/behave forwards). Returns {} if there is no file."""
+    from pyoperant.utils import load_panel_config, PANEL_CONFIG_KEYS, PANEL_CONFIG_PATH
+    panel_config = load_panel_config(PANEL_CONFIG_PATH)
+    if not panel_config and os.path.isfile(PANEL_CONFIG_PATH):
+        print("WARNING: could not read %s (is it valid JSON?); testing with the "
+              "built-in defaults." % PANEL_CONFIG_PATH)
+    kwargs = {k: panel_config[k] for k in PANEL_CONFIG_KEYS if k in panel_config}
+    if kwargs:
+        print("Using %s: %s" % (PANEL_CONFIG_PATH,
+              ', '.join('%s=%s' % (k, v) for k, v in sorted(kwargs.items()))))
+    return kwargs
+
 def main():
     panel_id = int(sys.argv[1]) if len(sys.argv) > 1 else 1
 
@@ -57,39 +74,23 @@ def main():
 
     print("Initialising panel %d..." % panel_id)
     try:
-        panel = PANELS[str(panel_id)]()
+        panel = PANELS[str(panel_id)](**load_panel_kwargs())
     except Exception as e:
         print("ERROR initialising panel: %s" % e)
-        print("Is pigpiod running? Try: sudo pigpiod")
+        print("Is pigpiod running? Try: sudo systemctl start pigpiod")
         sys.exit(1)
 
     print("Panel %d initialised.\n" % panel_id)
 
-    # --- Hopper servo note ---
-    # The hopper up_angle and down_angle must be tuned for each physical panel.
-    # Current values are set in PiPanel.__init__() in local_pi_revd.py.
-    #
-    # To find correct values for a new panel:
-    #   python scripts/tune_servo.py
-    #   (interactive: moves servo, reads IR beam, prints final values to copy
-    #    into local_pi_revd.py)
-    #
-    # To check the current values:
-    #   grep -A4 "components.Hopper" pyoperant/local_pi_revd.py
-    #
-    # To update after tuning, edit local_pi_revd.py:
-    #   self.hopper = components.Hopper(IR=..., servo=...,
-    #                                   up_angle=<tuned>,
-    #                                   down_angle=<tuned>,
-    #                                   inverted=False)
-    #
-    # Defaults (up_angle=45, down_angle=10) are starting points only.
-    # A wrong up_angle means the hopper won't trip the IR beam → reward fails.
-    # A wrong down_angle means the hopper won't park flush → IR false-positives.
-    print("NOTE: Hopper servo angles must be tuned per panel.")
-    print("      Current values are in local_pi_revd.py (PiPanel.__init__).")
-    print("      To tune interactively: python scripts/tune_servo.py")
-    print("")
+    # Hopper servo angles are tuned per box with scripts/tune_servo.py, which
+    # saves them to panel_config.json (loaded above); without that file the
+    # panel's built-in defaults (45/10 on Rev D) are used.
+    hopper = getattr(panel, 'hopper', None)
+    if getattr(hopper, 'servo', None) is not None:
+        print("Hopper servo angles under test: up %s, down %s"
+              % (hopper.up_angle, hopper.down_angle))
+        print("      To tune them: tune_servo.py (saves to panel_config.json)")
+        print("")
 
     print("Inspect the board before proceeding.")
     try:
