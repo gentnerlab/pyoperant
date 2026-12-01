@@ -1,8 +1,8 @@
 {
     "comments": "Minimal smoke-test config for the base TwoAltChoiceExp class itself.",
     "experimenter": {
-        "name": "smoke test",
-        "email": "tgentner@ucsd.edu"
+        "name": "Your Name",
+        "email": "yourname@ucsd.edu"
     },
     "panel_hw_id": "1",
     "debug": true,

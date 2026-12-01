@@ -1,8 +1,8 @@
 {
     "comments": "Adapted from pyoperant/behavior/three_ac_matching_config.json -- light_schedule changed from 'sun' (needs ephem + real geographic config) to an explicit always-on range.",
     "experimenter": {
-        "name": "smoke test",
-        "email": "tgentner@ucsd.edu"
+        "name": "Your Name",
+        "email": "yourname@ucsd.edu"
     },
     "subject": "B999",
     "panel_hw_id": "1",
