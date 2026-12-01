@@ -129,9 +129,10 @@ class Lights(base.BaseExp):
     disabled by default -- omit either block from config.json and Lights
     behaves as if that feature didn't exist. When song_recording is
     enabled, `_run_idle` routes to the normal BaseExp session state
-    (`session_pre/main/post`) for the rest of the light period; when it
-    isn't, that branch is never taken and the idle loop behaves exactly as
-    it always has.
+    (`session_pre/main/post`) for the rest of the light period, and
+    `session_main` runs any free-food window from there, so the recorder
+    keeps running through it; when it isn't, that branch is never taken
+    and the idle loop behaves exactly as it always has.
     """
     def __init__(self,  *args, **kwargs):
         super(Lights, self).__init__(*args, **kwargs)
@@ -180,14 +181,16 @@ class Lights(base.BaseExp):
           check_session_schedule(), for the same reason: routes into the
           normal BaseExp session state (session_pre/main/post below) for
           as long as light_schedule says lights should be on, so the
-          monitor thread runs the whole light period."""
+          monitor thread runs the whole light period. It's checked before
+          free food: with recording on, session_main runs free-food
+          windows itself, so recording continues through them."""
         self.log.debug('Starting _run_idle')
         if self.check_light_schedule() == False:
             return 'sleep'
-        elif self._check_free_food_block():
-            return 'free_food_block'
         elif _recording_enabled(self.parameters):
             return 'session'
+        elif self._check_free_food_block():
+            return 'free_food_block'
         else:
             self.panel_reset()
             self.log.debug('idling...')
@@ -276,12 +279,19 @@ class Lights(base.BaseExp):
 
     def session_main(self):
         """Keep the monitor running for as long as light_schedule says
-        lights should be on; return 'post' (which stops it) at lights-off."""
+        lights should be on; return 'post' (which stops it) at lights-off.
+
+        If a free_food_schedule window is open, run it here via
+        _free_food() (servo: hold up, then lower; solenoid: BaseExp's
+        cycling) -- the same code non-recording boxes run from idle. It
+        blocks until the window ends and always leaves the hopper down;
+        the monitor thread keeps recording meanwhile."""
         utils.wait(self.parameters['idle_poll_interval'])
-        if self.check_light_schedule():
-            return 'main'
-        else:
+        if not self.check_light_schedule():
             return 'post'
+        if self._check_free_food_block():
+            self._free_food()
+        return 'main'
 
     def session_post(self):
         self._stop_monitor()

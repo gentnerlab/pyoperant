@@ -292,9 +292,10 @@ class TestLights(unittest.TestCase):
             with patch("pyoperant.utils.wait"):
                 self.assertEqual(exp._run_idle(), 'idle')
 
-    def test_Lights_free_food_takes_priority_over_recording(self):
-        """When both free_food_schedule and song_recording are active at
-        once, free food wins -- same precedence _run_idle documents."""
+    def test_Lights_recording_takes_priority_over_free_food_at_idle(self):
+        """With recording on, _run_idle goes to 'session' even inside a
+        free-food window -- session_main runs the window itself, so the
+        recorder keeps running through it."""
         config = _load_config("Lights")
         config["free_food_schedule"] = [["00:00", "23:59"]]
         config["song_recording"] = {"enabled": True}
@@ -302,7 +303,83 @@ class TestLights(unittest.TestCase):
             config = prepare_experiment_dirs(config, tmp_dir)
             panel = FakePanel()
             exp = Lights(panel=panel, **config)
+            self.assertEqual(exp._run_idle(), 'session')
+
+    def test_Lights_free_food_still_wins_without_recording(self):
+        """Without song_recording, a free-food window still routes idle to
+        'free_food_block' exactly as before."""
+        config = _load_config("Lights")
+        config["free_food_schedule"] = [["00:00", "23:59"]]
+        config.pop("song_recording", None)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            config = prepare_experiment_dirs(config, tmp_dir)
+            exp = Lights(panel=FakePanel(), **config)
             self.assertEqual(exp._run_idle(), 'free_food_block')
+
+    def _recording_exp(self, tmp_dir, actuator="servo"):
+        config = _load_config("Lights")
+        config["free_food_schedule"] = [["00:00", "23:59"]]
+        config["song_recording"] = {"enabled": True}
+        config = prepare_experiment_dirs(config, tmp_dir)
+        panel = FakePanel(hopper_actuator=actuator)
+        return Lights(panel=panel, **config), panel
+
+    def test_Lights_session_main_runs_servo_free_food_window(self):
+        """A window opening mid-session: hopper goes up once, down once
+        when it closes, and session_main stays in 'main' (no session_post,
+        so the monitor is never stopped)."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            exp, panel = self._recording_exp(tmp_dir, "servo")
+            with patch("pyoperant.utils.wait"), \
+                 patch.object(exp, "check_light_schedule", return_value=True), \
+                 patch.object(exp, "_stop_monitor") as stop, \
+                 patch.object(exp, "_check_free_food_block",
+                              side_effect=[False, True, True, False, False]):
+                self.assertEqual(exp.session_main(), 'main')  # no window
+                self.assertEqual(panel.hopper.calls, [])
+                self.assertEqual(exp.session_main(), 'main')  # window opens+closes
+                self.assertEqual(panel.hopper.calls, ["up", "down"])
+                self.assertEqual(exp.session_main(), 'main')  # no window again
+                self.assertEqual(panel.hopper.calls, ["up", "down"])
+                stop.assert_not_called()
+
+    def test_Lights_session_main_solenoid_uses_base_cycling(self):
+        """Solenoid hopper in a recording session goes through BaseExp's
+        cycling free food (panel.reward), never holding the hopper up."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            exp, panel = self._recording_exp(tmp_dir, "solenoid")
+            with patch("pyoperant.utils.wait"), \
+                 patch.object(exp, "check_light_schedule", return_value=True), \
+                 patch.object(exp, "_check_free_food_block", return_value=True), \
+                 patch("pyoperant.utils.check_time", return_value=False):
+                self.assertEqual(exp.session_main(), 'main')
+            self.assertEqual(panel.reward_calls, [10])
+            self.assertEqual(panel.hopper.calls, [])
+
+    def test_Lights_session_main_lights_off_skips_free_food(self):
+        """At lights-off session_main returns 'post' without starting a
+        window -- same light-first precedence as _run_idle."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            exp, panel = self._recording_exp(tmp_dir, "servo")
+            with patch("pyoperant.utils.wait"), \
+                 patch.object(exp, "check_light_schedule", return_value=False), \
+                 patch.object(exp, "_check_free_food_block", return_value=True):
+                self.assertEqual(exp.session_main(), 'post')
+            self.assertEqual(panel.hopper.calls, [])
+
+    def test_Lights_session_main_hopper_wont_come_up_keeps_session(self):
+        """HopperWontComeUpError is logged by _free_food_continuous;
+        session_main stays in 'main' (retry next poll), recording intact."""
+        from pyoperant import components
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            exp, panel = self._recording_exp(tmp_dir, "servo")
+            with patch("pyoperant.utils.wait"), \
+                 patch.object(exp, "check_light_schedule", return_value=True), \
+                 patch.object(exp, "_check_free_food_block", return_value=True), \
+                 patch.object(panel.hopper, "up",
+                              side_effect=components.HopperWontComeUpError):
+                self.assertEqual(exp.session_main(), 'main')
+            self.assertEqual(panel.hopper.calls, [])
 
     def test_Lights_session_pre_skips_gracefully_without_microphone(self):
         """FakePanel has no .microphone -- session_pre() (building the
