@@ -282,7 +282,7 @@ except ImportError:
 # behavior/three_ac_matching.py) forward to the Rev D PiPanel constructor.
 # One list so a new PiPanel kwarg only has to be added here.
 PANEL_CONFIG_KEYS = ('hopper_up_angle', 'hopper_down_angle', 'hopper_release',
-                     'mic_serial')
+                     'mic_serial', 'external_buttons')
 
 
 def load_panel_config(path=PANEL_CONFIG_PATH):

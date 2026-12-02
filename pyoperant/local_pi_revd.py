@@ -24,6 +24,7 @@ from pyoperant import hwio, components, panels, utils
 from pyoperant.interfaces import raspi_gpio_, pyaudio_
 from pyoperant import InterfaceError
 import socket
+import threading
 import time
 
 # PCA9685 I2C addresses — must match hardware address pin wiring on the board
@@ -82,7 +83,7 @@ PWM_OUTPUTS = [0,   # HOUSELIGHT_R
 class PiPanel(panels.BasePanel):
     """Panel class for Rev D Magpi clients (servo hopper)."""
     def __init__(self, id=None, *args, hopper_up_angle=45, hopper_down_angle=10,
-                 hopper_release=False, mic_serial=None, **kwargs):
+                 hopper_release=False, mic_serial=None, external_buttons=True, **kwargs):
         super(PiPanel, self).__init__(*args, **kwargs)
         self.id = id
         self.pwm_outputs = []
@@ -173,8 +174,35 @@ class PiPanel(panels.BasePanel):
                                        name='cue')
 
         # define reward & punishment methods
-        self.reward = self.hopper.reward
+        # reward() holds feed_lock, so a feed from the button box's feeder
+        # button (pyoperant.external_buttons) never overlaps the protocol's.
+        self.feed_lock = threading.Lock()
         self.punish = self.house_light.punish
+
+        # Button box on the front-panel DE-9: house-light and feeder buttons.
+        # Started by scripts/behave (start_external_buttons), not here, so the
+        # panel test and servo tuning are unaffected. external_buttons=False
+        # in panel_config.json turns it off for this box.
+        self.external_buttons = bool(external_buttons)
+        self._external_buttons = None
+
+    def reward(self, value=2.0):
+        with self.feed_lock:
+            return self.hopper.reward(value=value)
+
+    def start_external_buttons(self, feed_duration=2.0, log=None):
+        """Start watching the button box's house-light (GPIO 27) and feeder
+        (GPIO 22) buttons. Returns the watcher, or None if turned off."""
+        if not self.external_buttons or self._external_buttons is not None:
+            return self._external_buttons
+        from pyoperant import external_buttons as eb
+        gpio = self.interfaces['raspi_gpio_']
+        for ch in (eb.LIGHT_GPIO, eb.FEED_GPIO):
+            gpio._config_read(ch)   # inputs; the board has 4.32 kOhm pull-ups
+        self._external_buttons = eb.ExternalButtons(
+            read_fn=gpio._read_bool, panel=self,
+            feed_duration=feed_duration, log=log).start()
+        return self._external_buttons
 
     def reset(self):
         self.hopper.down()

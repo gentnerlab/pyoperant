@@ -11,6 +11,7 @@ except ImportError: import json
 
 from pyoperant.local import PANELS
 from pyoperant.utils import resolve_panel_hw_id, load_panel_config, PANEL_CONFIG_KEYS
+from pyoperant.external_buttons import manual_feed_duration
 
 try:
     from pyoperant.local import BEHAVIORS
@@ -184,6 +185,17 @@ def main():
         stim_path=stimuli_path,
         **parameters
         )
+
+    # Rev D button box: house-light and feeder buttons on the front-panel
+    # DE-9 (pyoperant.external_buttons). Panels without it (Rev C, Lite)
+    # don't have start_external_buttons. A failure here must not stop the bird.
+    if hasattr(behavior.panel, 'start_external_buttons'):
+        try:
+            behavior.panel.start_external_buttons(
+                feed_duration=manual_feed_duration(parameters),
+                log=logging.getLogger('pyoperant'))
+        except Exception as err:
+            logging.getLogger('pyoperant').warning('external buttons not started: %s', err)
 
     # Upgrade from the plain clean() used during startup (before there was
     # anything to shut down) to a handler that also runs `behavior`'s own

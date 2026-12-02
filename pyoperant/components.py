@@ -534,6 +534,9 @@ class LEDStripHouseLight(BaseComponent):
             else:
                  raise ValueError('%s is not an output channel' % light)
         self.color = color
+        # Last commanded state (None until the first on()/off()); read by
+        # pyoperant.external_buttons to toggle the light.
+        self.is_on = None
 
     def off(self):
         """Turns the house light off.
@@ -546,6 +549,7 @@ class LEDStripHouseLight(BaseComponent):
         """
         for light in self.lights:
             light.write(0.0)
+        self.is_on = False
         return True
 
     def on(self):
@@ -558,6 +562,7 @@ class LEDStripHouseLight(BaseComponent):
         """
         for ind in range(4):
             self.lights[ind].write(self.color[ind])
+        self.is_on = True
         return True
 
     def timeout(self,dur=10.0):
