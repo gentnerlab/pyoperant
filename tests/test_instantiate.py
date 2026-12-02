@@ -630,6 +630,28 @@ class TestCheckCmdlineParamsPanelSafety(unittest.TestCase):
         self.assertTrue(result)
 
 
+class TestRevDCueChannels(unittest.TestCase):
+    """The Rev D board wires the RGB cue to the lights PCA9685's outputs
+    11 (red), 12 (green) and 13 (blue), through R22/R23/R39 (Rev D
+    netlist); 14 and 15 are not connected. Rev C had the cue on 13-15,
+    and local_pi_revd.py kept those numbers until December 2026, so on
+    Rev D "red" lit the blue LED and green/blue did nothing."""
+
+    def test_cue_uses_pca9685_outputs_11_12_13(self):
+        import pyoperant.local_pi_revd as local_pi_revd
+        with patch.object(local_pi_revd.raspi_gpio_, "RaspberryPiInterface"), \
+             patch.object(local_pi_revd.pyaudio_, "PyAudioInterface"):
+            panel = local_pi_revd.Pi1()
+        channels = [led.params['channel'] for led in
+                    (panel.cue._red, panel.cue._green, panel.cue._blue)]
+        self.assertEqual(channels, [11, 12, 13])
+
+    def test_unconnected_outputs_are_not_used(self):
+        import pyoperant.local_pi_revd as local_pi_revd
+        self.assertNotIn(14, local_pi_revd.PWM_OUTPUTS)
+        self.assertNotIn(15, local_pi_revd.PWM_OUTPUTS)
+
+
 class TestPiPanelHopperCalibration(unittest.TestCase):
     """Rev D's hopper servo up_angle/down_angle used to be hardcoded in
     PiPanel.__init__, requiring a permanent, uncommitted per-box edit to
