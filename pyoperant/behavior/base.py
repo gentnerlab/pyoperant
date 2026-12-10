@@ -1,5 +1,5 @@
 import logging, traceback
-import os, sys, socket
+import os, sys, socket, time
 import datetime as dt
 from pyoperant import utils, components, local, hwio
 from pyoperant import ComponentError, InterfaceError
@@ -123,6 +123,17 @@ class BaseExp(object):
     run() -- runs the experiment
 
     """
+    # A session that raises goes back to idle, and idle starts the next
+    # session straight away. If the error is permanent (e.g. the process
+    # started while another one still held the sound card, so PortAudio
+    # never saw an output device), that loops every few ms forever:
+    # millions of sessions, a multi-GB log, no trials. After this many
+    # sessions in a row that each failed within FAST_FAIL_SECONDS of
+    # starting, exit(1) instead, so whatever supervises behave (e.g. a
+    # restart cron) starts a fresh process.
+    MAX_FAST_FAILED_SESSIONS = 20
+    FAST_FAIL_SECONDS = 10.0
+
     def __init__(self,
                  name='',
                  description='',
@@ -428,13 +439,37 @@ class BaseExp(object):
         return None
 
     def _run_session(self):
+        self._session_errors = 0
+        started = time.time()
         utils.run_state_machine(start_in='pre',
                                 error_state='post',
                                 error_callback=self.log_error_callback,
                                 pre=self.session_pre,
                                 main=self.session_main,
                                 post=self.session_post)
+        self._check_fast_failures(self._session_errors > 0,
+                                  time.time() - started)
         return 'idle'
+
+    def _check_fast_failures(self, failed, duration_s):
+        """Counts consecutive sessions that failed within FAST_FAIL_SECONDS;
+        at MAX_FAST_FAILED_SESSIONS, logs once and exits -- see the comment
+        on MAX_FAST_FAILED_SESSIONS. Any other session resets the count."""
+        if failed and duration_s < self.FAST_FAIL_SECONDS:
+            self._fast_failed_sessions = getattr(self, '_fast_failed_sessions', 0) + 1
+        else:
+            self._fast_failed_sessions = 0
+        if self._fast_failed_sessions < self.MAX_FAST_FAILED_SESSIONS:
+            return
+        self.log.critical(
+            '%d sessions in a row failed within %.0f s of starting; exiting '
+            'so the behavior is restarted in a fresh process'
+            % (self._fast_failed_sessions, self.FAST_FAIL_SECONDS))
+        try:
+            self.emergency_shutdown()
+        except Exception:
+            self.log.exception('emergency_shutdown() raised; exiting anyway.')
+        sys.exit(1)
 
 
     # gentner-lab specific functions
@@ -464,6 +499,7 @@ class BaseExp(object):
             f.write("Rf'd responses: %i\n" % self.summary['responses'])
 
     def log_error_callback(self, err):
+        self._session_errors = getattr(self, '_session_errors', 0) + 1
         if err.__class__ is InterfaceError or err.__class__ is ComponentError:
             self.log.critical(str(err))
         else:
