@@ -73,10 +73,12 @@ PWM_OUTPUTS = [0,   # HOUSELIGHT_R
                8,   # AUX_LED_2
                9,   # AUX_LED_3
                10,  # AUX_LED_4
-               # channels 11 and 12 are not connected on Rev D
-               13,  # RGB_CUE_R
-               14,  # RGB_CUE_G
-               15,  # RGB_CUE_B
+               # The Rev D respin dropped Rev C's AUX_LED_5/6 and moved the cue
+               # down from Rev C's 13-15 to 11-13 (U1 pins 18-20 via R22/R23/R39,
+               # per the Rev D netlist); channels 14 and 15 are not connected.
+               11,  # RGB_CUE_R
+               12,  # RGB_CUE_G
+               13,  # RGB_CUE_B
                ]
 
 
@@ -167,7 +169,7 @@ class PiPanel(panels.BasePanel):
                     self.pwm_outputs[2],
                     self.pwm_outputs[3]])
 
-        # RGB cue light (pwm_outputs[11]=RGB_CUE_R, [12]=RGB_CUE_G, [13]=RGB_CUE_B — PCA9685 channels 13/14/15)
+        # RGB cue light (pwm_outputs[11]=RGB_CUE_R, [12]=RGB_CUE_G, [13]=RGB_CUE_B — PCA9685 channels 11/12/13)
         self.cue = components.RGBLight(red=self.pwm_outputs[11],
                                        green=self.pwm_outputs[12],
                                        blue=self.pwm_outputs[13],
