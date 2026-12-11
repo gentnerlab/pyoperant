@@ -57,10 +57,11 @@ class TestLoadPanelKwargs(unittest.TestCase):
         with open(self.config_path, "w") as f:
             json.dump({"hopper_up_angle": 33.0, "hopper_down_angle": 12.0,
                        "hopper_release": True, "mic_serial": "7198793",
-                       "unrelated": 1}, f)
+                       "external_buttons": False, "unrelated": 1}, f)
         kwargs, out = self.load()
         self.assertEqual(kwargs, {"hopper_up_angle": 33.0, "hopper_down_angle": 12.0,
-                                  "hopper_release": True, "mic_serial": "7198793"})
+                                  "hopper_release": True, "mic_serial": "7198793",
+                                  "external_buttons": False})
         self.assertEqual(set(kwargs), set(utils.PANEL_CONFIG_KEYS))
         self.assertIn("hopper_up_angle=33.0", out)
 
