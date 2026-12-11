@@ -310,6 +310,44 @@ def load_panel_config(path=PANEL_CONFIG_PATH):
         return {}
 
 
+class PanelLockedError(Error):
+    """Another process already runs a behavior on this panel."""
+
+
+def acquire_panel_lock(lock_dir, panel_hw_id):
+    """Takes an exclusive lock for one panel so only one behavior process
+    can drive it. Returns the open lock file, which must stay referenced
+    for the life of the process; the operating system releases the lock
+    when the process exits, however it exits, so it can't go stale.
+
+    Raises PanelLockedError, naming the holder's PID when known, if another
+    process holds it. A second process on the same panel would compete for
+    the panel's hardware; for audio, PortAudio leaves a device that is busy
+    when it starts off its device list for good, and every trial then fails.
+
+    Does nothing (returns None) where fcntl isn't available (Windows).
+    """
+    try:
+        import fcntl
+    except ImportError:
+        return None
+    path = os.path.join(lock_dir, '.behave_panel_%s.lock' % panel_hw_id)
+    lock_file = open(path, 'a+')
+    try:
+        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (IOError, OSError):
+        lock_file.seek(0)
+        holder = lock_file.read().strip() or 'unknown'
+        lock_file.close()
+        raise PanelLockedError(
+            'panel %s is already in use by another behavior process (PID %s); '
+            'not starting a second one' % (panel_hw_id, holder))
+    lock_file.seek(0)
+    lock_file.truncate()
+    lock_file.write('%d\n' % os.getpid())
+    lock_file.flush()
+    return lock_file
+
 
 def time_in_range(start, end, x):
     """Return true if x is in the range [start, end]"""

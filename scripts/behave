@@ -11,6 +11,7 @@ except ImportError: import json
 
 from pyoperant.local import PANELS
 from pyoperant.utils import resolve_panel_hw_id, load_panel_config, PANEL_CONFIG_KEYS
+from pyoperant.utils import acquire_panel_lock, PanelLockedError
 from pyoperant.external_buttons import manual_feed_duration
 
 try:
@@ -102,6 +103,31 @@ def clean(*args):
     sys.exit(0)
 
 
+def _lock_panel_or_exit(panel_hw_id, experiment_path, subject):
+    """Takes this panel's start lock (utils.acquire_panel_lock) before any
+    hardware is opened. If another behavior already holds it, records why
+    in the subject's log and exits, leaving the running one alone. If the
+    lock file can't be created at all, warns and carries on unlocked:
+    a missing lock must never keep a bird from running."""
+    try:
+        return acquire_panel_lock(DATAPATH, panel_hw_id)
+    except PanelLockedError as err:
+        import datetime
+        msg = '"%s","ERROR","%s"\n' % (
+            datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S,%f')[:-3], err)
+        sys.stderr.write(msg)
+        try:
+            with open(os.path.join(experiment_path, subject + '.log'), 'a') as f:
+                f.write(msg)
+        except (IOError, OSError):
+            pass
+        sys.exit(1)
+    except (IOError, OSError) as err:
+        sys.stderr.write('warning: no start lock for panel %s (%s); running anyway\n'
+                         % (panel_hw_id, err))
+        return None
+
+
 def _clean_with_shutdown(behavior):
     """Returns a signal handler that gives `behavior` a chance to release
     any resource a bare sys.exit() wouldn't reach -- see
@@ -156,6 +182,12 @@ def main():
         cmd_line['panel'], config_panel_hw_id, PANELS,
         logger=logging.getLogger('pyoperant'),
     )
+    # One behavior per panel: refuse to start while another holds it,
+    # before this process opens the panel's hardware. Kept referenced for
+    # the life of the process; released by the OS when it exits.
+    panel_lock = _lock_panel_or_exit(resolved_panel_hw_id, experiment_path,
+                                     cmd_line['subject'])
+
     for k in ['subject','panel_name','panel_hw_id','experiment_path']:
         parameters.pop(k) if k in parameters.keys() else None
 
